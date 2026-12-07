@@ -117,7 +117,7 @@ Without `--today`, the ages of unprocessed inbox notes (`new`) and open handoffs
 | `search.keepInGeneral` | Notes inside a scope that stay in the default search (indexes, hubs) |
 | `search.model` | Embedding model (only with `index --semantic`) |
 
-If a config named with `--config` or `AMK_CONFIG` does not exist, or the vault path is not a folder, both tools stop with an error (exit code 2), so they never silently check another vault.
+If a config named with `--config` or `AMK_CONFIG` does not exist, or the vault path is not a folder, both tools (`vault-lint`, `vault-search`) stop with an error (exit code 2), so they never silently check another vault.
 
 When you rename the writable areas (`areas`), also update: the paths in `search.downrank`, `search.scopes` and `search.keepInGeneral`, the folder names in the agent instruction block (`templates/agent-instructions.md`), and the template hints.
 
@@ -138,8 +138,8 @@ node tools/check-forbidden.mjs --words ../private/forbidden-words.txt --history
 
 - List format: one entry per line, `#` comments, plain lines are case-insensitive substrings, `/regex/flags` lines are regular expressions.
 - Built-in patterns: email addresses (example and noreply addresses allowed), bot tokens, GitHub tokens, API keys, private key blocks, `C:\Users\<name>` paths, UUIDs.
-- Scans the working tree (tracked and non-ignored untracked files) and file names. With `--history` it scans every object reachable from branches, tags and remotes: every past version of every file (blob) with its path, every commit's message, author and committer, and annotated tag messages. `--all-refs` also includes tool-private refs.
-- The report shows place and rule only; matched words are masked with `■`, so a scan log can be shared without leaking them.
+- Scans the working tree (tracked and non-ignored untracked files) and file names. With `--history` it scans every object reachable from branches, tags and remotes: every past version of every file (blob), every file name that existed in any reachable commit tree, every commit's message, author and committer, and annotated tag messages. `--all-refs` also includes tool-private refs.
+- The report shows place (file or commit, line number) and rule only, never file content; matched words in file names are masked with `■`, so a scan log can be shared without leaking them.
 - Exit code 0 means nothing found, 1 means hits.
 
 ## Layout

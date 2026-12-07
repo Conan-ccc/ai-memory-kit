@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // check-forbidden: scan a repository for words that must never be published.
 // It scans the working tree (tracked + untracked, not ignored) and file names. With --history it
-// also scans every object a push would publish: each unique file version (blob) with its path,
-// every commit's message, author and committer, and annotated tag messages.
+// also scans every object a push would publish: each unique file version (blob), every file name in
+// every reachable commit tree, every commit's message, author and committer, and annotated tag messages.
 //
 // The word list is private by nature (names, paths, hosts), so keep it OUTSIDE the repository
 // and pass it in. A few generic secret/email patterns are built in.
-// Hits are reported by place and rule; the matched text itself is masked so the report can be shared.
+// Hits are reported by place, line and rule only (no content; matched words in file names are masked).
 //
 // Usage: node tools/check-forbidden.mjs --words <private-list.txt> [--history] [--all-refs] [--repo <dir>]
 //   word list: one entry per line; "# ..." comments; plain text = case-insensitive substring;
@@ -42,7 +42,7 @@ const builtins = [
 	{ name: 'GitHub token', re: /\b(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,})\b/ },
 	{ name: 'API key', re: /\b(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[abp]-[A-Za-z0-9-]{10,})\b/ },
 	{ name: 'private key block', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
-	{ name: 'Windows user profile path', re: /\b[A-Z]:[\/]+Users[\/]+(?!<|you\b|YOU\b|example\b|Public\b)[^\/\s"'`]+/i },
+	{ name: 'Windows user profile path', re: /\b[A-Z]:[\\/]+Users[\\/]+(?!<|you\b|YOU\b|example\b|Public\b)[^\\/\s"'`]+/i },
 	{ name: 'UUID (looks like a real session ID)', re: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i },
 ];
 const all = [...rules, ...builtins].map((r) => ({ ...r, g: new RegExp(r.re.source, r.re.flags + 'g') }));
@@ -50,14 +50,15 @@ const all = [...rules, ...builtins].map((r) => ({ ...r, g: new RegExp(r.re.sourc
 const gitOpts = { maxBuffer: 1024 * 1024 * 1024 };
 const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'core.quotepath=off', ...a], { encoding: 'utf8', ...gitOpts });
 const hits = [];
-// Replace every match of every rule with a mask, so neither the place nor the excerpt leaks the word.
+// The report never shows file content: only place, line number and rule. File names in the place are
+// masked (every match of every rule becomes ■), so the scan log can be shared.
 const maskOrder = [...all.slice(rules.length), ...all.slice(0, rules.length)]; // whole emails/keys first, then private words
 const mask = (s) => maskOrder.reduce((acc, r) => acc.replace(r.g, (m) => (r.ok && r.ok(m) ? m : '■'.repeat(Math.min(8, m.length)))), s);
 function scanText(where, text) {
 	text.split(/\r?\n/).forEach((l, i) => {
 		for (const r of all) for (const m of l.matchAll(r.g)) {
 			if (r.ok && r.ok(m[0])) continue;
-			hits.push({ where: `${mask(where)}:${i + 1}`, rule: r.name, text: mask(l.trim()).slice(0, 160) });
+			hits.push({ where: `${mask(where)}:${i + 1}`, rule: r.name });
 		}
 	});
 }
@@ -73,35 +74,45 @@ for (const f of files) {
 	if (!isBinary(buf)) scanText(f, buf.toString('utf8'));
 }
 
-// 2. history: every reachable object once. Blobs are scanned whole (merges cannot hide content),
-//    commits and annotated tags by their raw text (identities and messages).
-let commits = 0, blobs = 0, tags = 0;
-if (args.includes('--history') || args.includes('--all-refs')) {
+// 2. history: every reachable object once, by object ID. Blobs are scanned whole (merges cannot hide
+//    content), commits and annotated tags by their raw text (identities and messages). File names are
+//    collected separately from every reachable commit's full tree, because one blob can have had many names.
+const history = args.includes('--history') || args.includes('--all-refs');
+let commits = 0, blobs = 0, tags = 0, names = 0;
+if (history) {
 	const refs = args.includes('--all-refs') ? ['--all'] : ['--branches', '--tags', '--remotes'];
-	const objs = git('rev-list', '--objects', ...refs).split('\n').filter(Boolean).map((l) => { const i = l.indexOf(' '); return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1)]; });
-	const tagObjs = git('for-each-ref', '--format=%(objecttype) %(objectname)', 'refs/tags').split('\n').filter((l) => l.startsWith('tag ')).map((l) => [l.slice(4), '']);
-	const list = [...objs, ...tagObjs];
-	const out = execFileSync('git', ['-C', repo, 'cat-file', '--batch'], { input: list.map(([sha]) => sha).join('\n') + '\n', ...gitOpts });
+	const ids = new Set(git('rev-list', '--objects', ...refs).split('\n').filter(Boolean).map((l) => l.split(' ')[0]));
+	for (const l of git('for-each-ref', '--format=%(objecttype) %(objectname)', ...(args.includes('--all-refs') ? [] : ['refs/tags'])).split('\n')) if (l.startsWith('tag ')) ids.add(l.slice(4));
+	const list = [...ids];
+	const out = list.length ? execFileSync('git', ['-C', repo, 'cat-file', '--batch'], { input: list.join('\n') + '\n', ...gitOpts }) : Buffer.alloc(0);
+	const roots = []; // commits and trees that tags point at directly
 	let pos = 0;
-	for (const [sha, p] of list) {
+	for (const sha of list) {
 		const nl = out.indexOf(10, pos);
 		const [, type, size] = out.subarray(pos, nl).toString('utf8').split(' ');
+		if (type === 'missing' || size === undefined) { pos = nl + 1; continue; }
 		const body = out.subarray(nl + 1, nl + 1 + Number(size));
 		pos = nl + 1 + Number(size) + 1;
 		const short = sha.slice(0, 8);
-		if (type === 'commit') { commits++; scanText(`[commit ${short}]`, body.toString('utf8')); }
-		else if (type === 'tag') { tags++; scanText(`[tag ${short}]`, body.toString('utf8')); }
-		else if (type === 'tree') continue;
-		else if (type === 'blob') {
-			blobs++;
-			if (p) scanText(`[history name ${short}] ${p}`, p);
-			if (!isBinary(body)) scanText(`[history ${short}] ${p}`, body.toString('utf8'));
+		if (type === 'commit') { commits++; roots.push(sha); scanText(`[commit ${short}]`, body.toString('utf8')); }
+		else if (type === 'tag') {
+			tags++;
+			const t = body.toString('utf8');
+			scanText(`[tag ${short}]`, t);
+			const target = t.match(/^object ([0-9a-f]+)\ntype tree$/m);
+			if (target) roots.push(target[1]); // a tag on a bare tree: its paths are listed too
 		}
+		else if (type === 'blob') { blobs++; if (!isBinary(body)) scanText(`[history blob ${short}]`, body.toString('utf8')); }
 	}
+	// every path that ever existed in any reachable commit or tagged tree
+	const paths = new Set();
+	for (const c of roots) for (const p of git('ls-tree', '-r', '-z', '--name-only', '--full-tree', c).split('\0')) if (p) paths.add(p);
+	names = paths.size;
+	for (const p of paths) scanText(`[history name] ${p}`, p);
 }
 
-const hist = commits ? `, history: ${commits} commits, ${blobs} file versions, ${tags} annotated tags` : '';
+const hist = history ? `, history: ${commits} commits, ${blobs} file versions, ${names} file names, ${tags} annotated tags` : '';
 console.log(`check-forbidden: ${files.length} files${hist}, ${rules.length} private entries + ${builtins.length} built-in patterns -> ${hits.length} hit(s)`);
-for (const h of hits.slice(0, 200)) console.log(`  ${h.where}  [${h.rule}]  ${h.text}`);
+for (const h of hits.slice(0, 200)) console.log(`  ${h.where}  [${h.rule}]`);
 if (hits.length > 200) console.log(`  … ${hits.length - 200} more`);
 process.exitCode = hits.length ? 1 : 0;

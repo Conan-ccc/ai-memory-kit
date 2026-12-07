@@ -52,7 +52,9 @@ const hasMeta = (entry) => entry.split('\n').some((l) => {
 	const m = l.match(LABEL_LINE);
 	if (m) return threeParts(m[1]);
 	const b = l.match(/^\s*-\s+(.*)$/);
-	return !!b && !b[1].includes(':') && threeParts(b[1]);
+	const norm = (x) => x.replace(/\s+/g, ' ').trim().toLowerCase();
+	if (!b || norm(b[1]) === norm(L.worklogMetaLabel)) return false; // the bare label is not a value
+	return !b[1].includes(':') && threeParts(b[1]);
 });
 
 function parseFrontmatter(f, text) {

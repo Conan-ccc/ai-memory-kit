@@ -36,7 +36,7 @@ def load_config(config_path=None, vault_path=None):
     # An explicitly named config (--config or AMK_CONFIG) must exist: a silent fallback would search another vault.
     explicit = config_path or os.environ.get('AMK_CONFIG')
     if explicit and not Path(explicit).exists():
-        sys.exit(f'config not found: {explicit}')
+        die(f'config not found: {explicit}')
     file = Path(explicit) if explicit else next((c for c in (Path.cwd() / 'memory-kit.config.json', REPO / 'memory-kit.config.json') if c.exists()), None)
     raw = json.loads(file.read_text(encoding='utf-8-sig')) if file else {}
     base = file.resolve().parent if file else Path.cwd()
@@ -46,6 +46,12 @@ def load_config(config_path=None, vault_path=None):
     if not db.is_absolute():
         db = vault / db  # the index lives inside the vault, in a dot folder the vault ignores
     return vault, search, db
+
+
+def die(msg):
+    # usage and setup errors exit with 2, like vault-lint
+    print(msg, file=sys.stderr, flush=True)
+    sys.exit(2)
 
 
 def log(*a):
@@ -229,19 +235,21 @@ def search(q, cfg, db, top=5, scope='general'):
     words = [w for w in re.findall(r'\w+', q) if len(w) >= 2]
     long_w = [w for w in words if len(w) >= 3]
     short_w = [w for w in words if len(w) == 2]
-    # No LIMIT in SQL: the scope filter below must run before the cut-off, or other scopes could fill it.
-    hits = []
-    if long_w:
-        expr = ' OR '.join('"' + w.replace('"', '') + '"' for w in long_w)
-        try:
-            hits += con.execute('SELECT rel, text FROM fts WHERE fts MATCH ? ORDER BY bm25(fts)', (expr,)).fetchall()
-        except sqlite3.OperationalError:
-            pass
-    if short_w:
-        cond = ' OR '.join('text LIKE ?' for _ in short_w)
-        hits += con.execute(f'SELECT rel, text FROM chunks WHERE {cond}', [f'%{w}%' for w in short_w]).fetchall()
+    # No LIMIT in SQL: the scope filter must run before the cut-off, or other scopes could fill it.
+    # The cursors are read lazily and stop as soon as 80 notes in scope are found.
+    def keyword_rows():
+        if long_w:
+            expr = ' OR '.join('"' + w.replace('"', '') + '"' for w in long_w)
+            try:
+                yield from con.execute('SELECT rel, text FROM fts WHERE fts MATCH ? ORDER BY bm25(fts)', (expr,))
+            except sqlite3.OperationalError:
+                pass
+        if short_w:
+            cond = ' OR '.join('text LIKE ?' for _ in short_w)
+            yield from con.execute(f'SELECT rel, text FROM chunks WHERE {cond}', [f'%{w}%' for w in short_w])
+
     rank = 0
-    for rel, text in hits:
+    for rel, text in keyword_rows():
         if rel in allowed and 'kw' not in best.setdefault(rel, {}):
             best[rel]['kw'] = (rank, text); rank += 1
             if rank >= 80:
@@ -298,8 +306,13 @@ COMMANDS = ('index', 'search', 'status')
 def with_default_command(argv):
     # Allow `vault_search.py [--config F] [--vault D] "query" ...` without the word "search".
     i = 0
-    while i < len(argv) and argv[i] in ('--config', '--vault'):
-        i += 2
+    while i < len(argv):
+        if argv[i] in ('--config', '--vault'):
+            i += 2
+        elif argv[i].startswith(('--config=', '--vault=')):
+            i += 1
+        else:
+            break
     if i < len(argv) and argv[i] not in COMMANDS and argv[i] not in ('-h', '--help'):
         return argv[:i] + ['search'] + argv[i:]
     return argv
@@ -322,9 +335,9 @@ def main():
     a = ap.parse_args(with_default_command(sys.argv[1:]))
     vault, cfg, db = load_config(a.config, a.vault)
     if not vault.is_dir():
-        sys.exit(f'vault not found or not a folder: {vault}')
+        die(f'vault not found or not a folder: {vault}')
     if a.cmd == 'search' and a.scope not in ('general', 'all', *cfg['scopes']):
-        sys.exit(f"unknown scope '{a.scope}'. Known: general, all, {', '.join(cfg['scopes']) or '(none)'}")
+        die(f"unknown scope '{a.scope}'. Known: general, all, {', '.join(cfg['scopes']) or '(none)'}")
     a.f(a, vault, cfg, db)
 
 
