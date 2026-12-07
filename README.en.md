@@ -140,6 +140,7 @@ node tools/check-forbidden.mjs --words ../private/forbidden-words.txt --history
 - Built-in patterns: email addresses (example and noreply addresses allowed), bot tokens, GitHub tokens, API keys, private key blocks, `C:\Users\<name>` paths, UUIDs.
 - Scans the working tree (tracked and non-ignored untracked files) and file names. With `--history` it scans every object reachable from branches, tags and remotes: every past version of every file (blob), every file name that existed in any reachable commit tree, every commit's message, author and committer, and annotated tag messages. `--all-refs` also includes tool-private refs.
 - The report shows place (file or commit, line number) and rule only, never file content; matched words in file names are masked with `■`, so a scan log can be shared without leaking them.
+- Reads UTF-8 and UTF-16 (with BOM) text; other binary files are checked by name only. An invalid regular expression in the list stops the scan with its line number and exit code 2 (the entry itself is not printed).
 - Exit code 0 means nothing found, 1 means hits.
 
 ## Layout

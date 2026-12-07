@@ -19,7 +19,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const args = process.argv.slice(2);
-const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
+const opt = (n) => { const eq = args.find((x) => x.startsWith(n + '=')); if (eq) return eq.slice(n.length + 1); const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const wordsFile = opt('--words') || process.env.AMK_FORBIDDEN_WORDS;
 const repo = path.resolve(opt('--repo') || '.');
 if (!wordsFile || !fs.existsSync(wordsFile)) { console.error('usage: check-forbidden.mjs --words <private-list.txt> [--history] [--all-refs]'); process.exit(2); }
@@ -27,12 +27,15 @@ if (path.resolve(wordsFile).toLowerCase().startsWith(repo.toLowerCase() + path.s
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const rules = [];
-for (const line of fs.readFileSync(wordsFile, 'utf8').replace(/^﻿/, '').split(/\r?\n/)) {
+fs.readFileSync(wordsFile, 'utf8').replace(/^﻿/, '').split(/\r?\n/).forEach((line, n) => {
 	const t = line.trim();
-	if (!t || t.startsWith('#')) continue;
+	if (!t || t.startsWith('#')) return;
 	const m = t.match(/^\/(.+)\/([imsuy]*)$/); // "/Users/x" stays plain text: only real flags make a regex
-	rules.push({ name: `private list entry ${rules.length + 1}`, re: m ? new RegExp(m[1], m[2]) : new RegExp(escapeRe(t), 'i') });
-}
+	let re;
+	try { re = m ? new RegExp(m[1], m[2]) : new RegExp(escapeRe(t), 'i'); }
+	catch { console.error(`word list line ${n + 1}: invalid regular expression (entry not shown)`); process.exit(2); } // never echo the entry
+	rules.push({ name: `private list entry ${rules.length + 1}`, re });
+});
 // Generic patterns: secrets and personal contact details that never belong in a public kit.
 // Allowed: reserved example domains, GitHub noreply addresses, and the exact co-author address below.
 const EMAIL_OK = (s) => /@(example\.(com|org|net)|[a-z0-9.-]+\.example|users\.noreply\.github\.com)$/i.test(s) || /^noreply@anthropic\.com$/i.test(s);
@@ -50,28 +53,43 @@ const all = [...rules, ...builtins].map((r) => ({ ...r, g: new RegExp(r.re.sourc
 const gitOpts = { maxBuffer: 1024 * 1024 * 1024 };
 const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'core.quotepath=off', ...a], { encoding: 'utf8', ...gitOpts });
 const hits = [];
-// The report never shows file content: only place, line number and rule. File names in the place are
-// masked (every match of every rule becomes ■), so the scan log can be shared.
-const maskOrder = [...all.slice(rules.length), ...all.slice(0, rules.length)]; // whole emails/keys first, then private words
-const mask = (s) => maskOrder.reduce((acc, r) => acc.replace(r.g, (m) => (r.ok && r.ok(m) ? m : '■'.repeat(Math.min(8, m.length)))), s);
-function scanText(where, text) {
+// The report never shows file content: only place, line number and rule. A file name in the place is
+// masked on the raw name itself (spans of every rule match, merged, become ■) before any prefix is added,
+// so anchored patterns are masked too and the scan log can be shared.
+function maskName(s) {
+	const spans = [];
+	for (const r of all) for (const m of s.matchAll(r.g)) if (!(r.ok && r.ok(m[0])) && m[0].length) spans.push([m.index, m.index + m[0].length]);
+	if (!spans.length) return s;
+	const hide = new Array(s.length).fill(false);
+	for (const [a, b] of spans) for (let i = a; i < b; i++) hide[i] = true;
+	return [...s].map((c, i) => (hide[i] ? '■' : c)).join('');
+}
+// scanText(label, text, name): label is a fixed tag like "[commit 1a2b3c4d]"; name (optional) is a raw path, masked here.
+function scanText(label, text, name = '') {
+	const where = name ? `${label}${label ? ' ' : ''}${maskName(name)}` : label;
 	text.split(/\r?\n/).forEach((l, i) => {
 		for (const r of all) for (const m of l.matchAll(r.g)) {
 			if (r.ok && r.ok(m[0])) continue;
-			hits.push({ where: `${mask(where)}:${i + 1}`, rule: r.name });
+			hits.push({ where: `${where}:${i + 1}`, rule: r.name });
 		}
 	});
 }
-const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
+// Text decoding: UTF-16 files (common on Windows) contain NUL bytes but are text, so check the BOM first.
+function decodeText(buf) {
+	if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf.subarray(2));
+	if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder('utf-16be').decode(buf.subarray(2));
+	if (buf.subarray(0, 8000).includes(0)) return null; // binary
+	return buf.toString('utf8');
+}
 
 // 1. working tree: file names and contents (binary files: name only)
 const files = git('ls-files', '-co', '--exclude-standard', '-z').split('\0').filter(Boolean);
 for (const f of files) {
-	scanText(`[name] ${f}`, f);
+	scanText('[name]', f, f);
 	const p = path.join(repo, f);
 	if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) continue;
-	const buf = fs.readFileSync(p);
-	if (!isBinary(buf)) scanText(f, buf.toString('utf8'));
+	const text = decodeText(fs.readFileSync(p));
+	if (text !== null) scanText('', text, f);
 }
 
 // 2. history: every reachable object once, by object ID. Blobs are scanned whole (merges cannot hide
@@ -102,13 +120,20 @@ if (history) {
 			const target = t.match(/^object ([0-9a-f]+)\ntype tree$/m);
 			if (target) roots.push(target[1]); // a tag on a bare tree: its paths are listed too
 		}
-		else if (type === 'blob') { blobs++; if (!isBinary(body)) scanText(`[history blob ${short}]`, body.toString('utf8')); }
+		else if (type === 'blob') { blobs++; const text = decodeText(body); if (text !== null) scanText(`[history blob ${short}]`, text); }
+	}
+	// refs (lightweight or annotated tags, branches) whose final target is a tree, not a commit
+	const refNames = git('for-each-ref', '--format=%(refname)', ...(args.includes('--all-refs') ? [] : ['refs/heads', 'refs/tags', 'refs/remotes'])).split('\n').filter(Boolean);
+	for (const ref of refNames) {
+		let type = '';
+		try { type = git('cat-file', '-t', `${ref}^{}`).trim(); } catch { continue; }
+		if (type === 'tree') roots.push(git('rev-parse', `${ref}^{}`).trim());
 	}
 	// every path that ever existed in any reachable commit or tagged tree
 	const paths = new Set();
 	for (const c of roots) for (const p of git('ls-tree', '-r', '-z', '--name-only', '--full-tree', c).split('\0')) if (p) paths.add(p);
 	names = paths.size;
-	for (const p of paths) scanText(`[history name] ${p}`, p);
+	for (const p of paths) scanText('[history name]', p, p);
 }
 
 const hist = history ? `, history: ${commits} commits, ${blobs} file versions, ${names} file names, ${tags} annotated tags` : '';

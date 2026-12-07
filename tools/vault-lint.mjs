@@ -11,7 +11,8 @@ import path from 'node:path';
 import { loadConfig } from './config.mjs';
 
 const args = process.argv.slice(2);
-const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+// accepts "--name value" and "--name=value"
+const opt = (name) => { const eq = args.find((x) => x.startsWith(name + '=')); if (eq) return eq.slice(name.length + 1); const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const { config: C, vault: V } = loadConfig({ configPath: opt('--config'), vaultPath: opt('--vault') });
 const L = C.lint;
 const asJson = args.includes('--json');
@@ -52,7 +53,7 @@ const hasMeta = (entry) => entry.split('\n').some((l) => {
 	const m = l.match(LABEL_LINE);
 	if (m) return threeParts(m[1]);
 	const b = l.match(/^\s*-\s+(.*)$/);
-	const norm = (x) => x.replace(/\s+/g, ' ').trim().toLowerCase();
+	const norm = (x) => x.replace(/\s*·\s*/g, '·').replace(/\s+/g, ' ').trim().toLowerCase(); // spacing around · does not matter
 	if (!b || norm(b[1]) === norm(L.worklogMetaLabel)) return false; // the bare label is not a value
 	return !b[1].includes(':') && threeParts(b[1]);
 });
