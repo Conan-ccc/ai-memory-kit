@@ -33,7 +33,7 @@ Home → the project page → notes it links → inbox notes addressed to you (`
 ### 3.2 Record after work
 - Meaningful work: append an entry to `10_Worklog/<agent>/<today>.md` with request, result, output paths, project link, and one provenance line `session · model · effort`.
 - Something to remember (a fact, decision, lesson, correction): a new note in `09_Inbox/<agent>/` with `status: new`.
-- Times come from a clock right before writing (`date "+%F %H:%M"`), never from memory. `vault-lint` flags times later than the file's own modification time.
+- Times come from a clock right before writing (bash `date "+%F %H:%M"`, PowerShell `Get-Date -Format "yyyy-MM-dd HH:mm"`), never from memory. `vault-lint` flags times later than the file's own modification time.
 
 ### 3.3 Inbox → merge
 ```

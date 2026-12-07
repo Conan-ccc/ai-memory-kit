@@ -55,7 +55,7 @@ flowchart LR
 
 필요한 것:
 - Node.js 18 이상 (`vault-lint`, `check-forbidden`)
-- Python 3.10 이상 (`vault-search`). SQLite 3.34 이상이 필요한데 python.org 배포판이면 들어 있다.
+- Python 3.10 이상 (`vault-search`). Python에 연결된 SQLite가 FTS5와 trigram 토크나이저를 지원해야 한다(SQLite 3.34 이상 빌드). python.org 배포판과 대부분의 최신 Linux·macOS 배포판에 들어 있다. 없으면 `index`가 SQLite 원래 오류와 함께 멈춘다.
 - 선택: 의미 검색을 쓰려면 `pip install fastembed numpy` (처음 색인할 때 다국어 모델 약 1GB를 내려받는다)
 
 ```bash
@@ -83,12 +83,14 @@ python tools/vault_search.py search "battery" --json
 python tools/vault_search.py status
 ```
 
+`search`는 생략해도 된다: `python tools/vault_search.py "preview port"`.
+
 예상 결과:
 - lint: `errors 3 · warnings 4`. 일부러 규칙 세 개를 어긴 노트(`09_Inbox/Gemini CLI/... Rain shield idea.md`), 출처 줄이 빠진 작업로그 항목 하나, 오래 `new`로 남은 인박스 둘, 열린 인계 하나가 나온다.
 - `"preview port"`: 정정 노트(`Deploy port is 4173 not 8080`)가 1위, 반려된 옛 교훈이 2위.
 - `"센서 방수" --scope incidents`: 한국어 사고 기록이 나온다. 기본 범위(`general`)는 `incidents` 범위 노트를 빼고 색인 노트만 남기므로, 같은 질문을 범위 없이 하면 결과가 없다.
 
-`--today`를 빼면 오늘 날짜 기준이라 예시 노트가 전부 오래된 것으로 나온다. `--strict`를 주면 오류가 있을 때 종료 코드 1을 돌려 CI에 쓸 수 있다.
+`--today`를 빼면 오늘 날짜 기준으로 처리 안 된 인박스(`new`)와 열린 인계의 경과 일수를 센다. 그래서 예시의 `new` 노트와 열린 인계가 오래된 것으로 나온다(`merged`·`rejected`·`done` 노트는 대상이 아니다). `--strict`를 주면 오류가 있을 때 종료 코드 1을 돌려 CI에 쓸 수 있다.
 
 ## 내 볼트 시작하기
 
@@ -115,6 +117,10 @@ python tools/vault_search.py status
 | `search.keepInGeneral` | 범위 안이지만 기본 검색에도 남길 노트(색인·허브) |
 | `search.model` | 의미 검색 모델 (`index --semantic`일 때만) |
 
+`--config`나 `AMK_CONFIG`로 지정한 설정 파일이 없거나, 볼트 경로가 폴더가 아니면 두 도구 모두 오류(종료 코드 2)로 멈춘다. 다른 볼트를 조용히 검사하지 않게 하려는 것이다.
+
+쓰기 영역 이름(`areas`)을 바꾸면 함께 고칠 곳: `search.downrank`, `search.scopes`, `search.keepInGeneral`의 경로, 에이전트 지침 블록(`templates/agent-instructions.md`)의 폴더 이름, 템플릿 안내 문구.
+
 ## 검색 방식
 
 - 단어 검색: SQLite FTS5 trigram. 한국어·영어를 형태소 분석 없이 찾는다. trigram이 못 잡는 두 글자 낱말은 부분 문자열로 따로 찾는다.
@@ -132,7 +138,9 @@ node tools/check-forbidden.mjs --words ../private/forbidden-words.txt --history
 
 - 목록 형식: 한 줄에 하나, `#`은 주석, 일반 줄은 대소문자 무시 부분 일치, `/정규식/플래그`는 정규식.
 - 기본 내장 패턴: 이메일(예시·noreply 주소 제외), 봇 토큰, GitHub 토큰, API 키, 개인 키 블록, `C:\Users\<이름>` 경로, UUID.
-- 작업 트리(추적 + 무시 안 된 미추적 파일), 파일 이름, `--history`면 push로 공개되는 모든 커밋의 메시지·작성자·패치까지 본다. 찾은 게 없으면 종료 코드 0.
+- 작업 트리(추적 + 무시 안 된 미추적 파일)와 파일 이름을 본다. `--history`면 브랜치·태그·원격에서 닿는 모든 객체를 본다: 파일의 모든 과거 버전(blob)과 그 경로, 모든 커밋의 메시지·작성자·커미터, 주석 태그 메시지. `--all-refs`는 도구 전용 ref까지 포함한다.
+- 결과에는 위치와 규칙만 나오고 걸린 낱말은 `■`로 가려진다. 검사 로그를 남에게 보여 줘도 낱말이 새지 않는다.
+- 찾은 게 없으면 종료 코드 0, 있으면 1.
 
 ## 폴더
 

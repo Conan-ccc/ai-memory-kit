@@ -19,7 +19,8 @@ const strict = args.includes('--strict');
 const staleDays = Number(opt('--stale-days')) || L.staleDays;
 const AREAS = [C.areas.inbox, C.areas.worklog, C.areas.shared];
 
-if (!fs.existsSync(V)) { console.error(`vault not found: ${V}`); process.exit(2); }
+const missingAreas = AREAS.filter((a) => !fs.existsSync(path.join(V, a)));
+if (missingAreas.length === AREAS.length) console.error(`warning: none of the writable areas (${AREAS.join(', ')}) exist in ${V}. Wrong vault, or area names differ from the config?`);
 
 const pad = (n) => String(n).padStart(2, '0');
 const localDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -42,9 +43,17 @@ const add = (level, file, rule, detail = '') => issues.push({ level, file: rel(f
 const unquote = (v) => String(v ?? '').trim().replace(/\s+#.*$/, '').replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// A worklog entry must say who wrote it: a line "- session · model · effort: <id> · <model> · <effort>",
-// or any bullet with three "·"-separated parts (what automated runners usually write).
-const META_LINE = new RegExp(`${escapeRe(L.worklogMetaLabel)}|^\\s*-\\s[^\\n]*·[^\\n·]+·\\s*\\S+`, 'im');
+// A worklog entry must say who wrote it: a bullet "- session · model · effort: <id> · <model> · <effort>"
+// with all three values filled, or a bullet that is just three non-empty "·"-separated parts
+// (what automated runners usually write). Mentioning the label in prose does not count.
+const LABEL_LINE = new RegExp(`^\\s*-\\s+${escapeRe(L.worklogMetaLabel)}\\s*:(.*)$`, 'i');
+const threeParts = (v) => { const p = v.split('·').map((x) => x.trim()); return p.length >= 3 && p.every(Boolean); };
+const hasMeta = (entry) => entry.split('\n').some((l) => {
+	const m = l.match(LABEL_LINE);
+	if (m) return threeParts(m[1]);
+	const b = l.match(/^\s*-\s+(.*)$/);
+	return !!b && !b[1].includes(':') && threeParts(b[1]);
+});
 
 function parseFrontmatter(f, text) {
 	const m = text.match(/^---\n([\s\S]*?)\n---(\n|$)/);
@@ -109,7 +118,7 @@ for (const f of walk(path.join(V, C.areas.worklog))) {
 		const h = p.split('\n')[0];
 		const hm = h.match(/^## (\d{2}):(\d{2})/);
 		if (hm && day === localDay(mt) && (+hm[1]) * 60 + (+hm[2]) > mt.getHours() * 60 + mt.getMinutes() + 10) add('warn', f, 'future-time', h.slice(0, 60));
-		if (day >= L.rulesSince && !META_LINE.test(p)) add('warn', f, 'worklog-missing-meta', h.slice(0, 60));
+		if (day >= L.rulesSince && !hasMeta(p)) add('warn', f, 'worklog-missing-meta', h.slice(0, 60));
 	}
 }
 

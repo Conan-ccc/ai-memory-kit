@@ -55,7 +55,7 @@ Five core rules (details in the [protocol](docs/protocol.en.md)):
 
 Requirements:
 - Node.js 18+ (`vault-lint`, `check-forbidden`)
-- Python 3.10+ (`vault-search`), with SQLite 3.34+ (python.org builds have it)
+- Python 3.10+ (`vault-search`). The SQLite library linked into Python must support FTS5 with the trigram tokenizer (SQLite 3.34+ builds). python.org builds and most current Linux and macOS distributions have it; otherwise `index` stops with SQLite's own error.
 - Optional, for semantic search: `pip install fastembed numpy` (the first semantic index downloads a ~1 GB multilingual model)
 
 ```bash
@@ -83,12 +83,14 @@ python tools/vault_search.py search "battery" --json
 python tools/vault_search.py status
 ```
 
+`search` can be left out: `python tools/vault_search.py "preview port"`.
+
 What you should see:
 - lint: `errors 3 · warnings 4`: one note that breaks three rules on purpose (`09_Inbox/Gemini CLI/... Rain shield idea.md`), one worklog entry without a provenance line, two inbox notes left `new` too long, one open handoff.
 - `"preview port"`: the correction note (`Deploy port is 4173 not 8080`) first, the rejected old lesson second.
 - `"센서 방수" --scope incidents` ("sensor waterproofing"): the Korean incident note. The default scope (`general`) leaves out notes inside the `incidents` scope except the index, so the same query without `--scope` returns nothing.
 
-Without `--today`, today's date is used and every example note shows up as old. `--strict` makes lint exit with code 1 when it finds errors (useful in CI).
+Without `--today`, the ages of unprocessed inbox notes (`new`) and open handoffs are counted from today, so the example's `new` notes and open handoff show up as old (`merged`, `rejected` and `done` notes are not counted). `--strict` makes lint exit with code 1 when it finds errors (useful in CI).
 
 ## Start your own vault
 
@@ -115,6 +117,10 @@ Without `--today`, today's date is used and every example note shows up as old. 
 | `search.keepInGeneral` | Notes inside a scope that stay in the default search (indexes, hubs) |
 | `search.model` | Embedding model (only with `index --semantic`) |
 
+If a config named with `--config` or `AMK_CONFIG` does not exist, or the vault path is not a folder, both tools stop with an error (exit code 2), so they never silently check another vault.
+
+When you rename the writable areas (`areas`), also update: the paths in `search.downrank`, `search.scopes` and `search.keepInGeneral`, the folder names in the agent instruction block (`templates/agent-instructions.md`), and the template hints.
+
 ## How search works
 
 - Keyword search: SQLite FTS5 with the trigram tokenizer, so Korean, Japanese, Chinese and English work without a word splitter. Two-character words, which trigram cannot match, are found with a substring scan.
@@ -132,7 +138,9 @@ node tools/check-forbidden.mjs --words ../private/forbidden-words.txt --history
 
 - List format: one entry per line, `#` comments, plain lines are case-insensitive substrings, `/regex/flags` lines are regular expressions.
 - Built-in patterns: email addresses (example and noreply addresses allowed), bot tokens, GitHub tokens, API keys, private key blocks, `C:\Users\<name>` paths, UUIDs.
-- Scans the working tree (tracked and non-ignored untracked files), file names, and with `--history` the message, author and patch of every commit a push would publish. Exit code 0 means nothing found.
+- Scans the working tree (tracked and non-ignored untracked files) and file names. With `--history` it scans every object reachable from branches, tags and remotes: every past version of every file (blob) with its path, every commit's message, author and committer, and annotated tag messages. `--all-refs` also includes tool-private refs.
+- The report shows place and rule only; matched words are masked with `■`, so a scan log can be shared without leaking them.
+- Exit code 0 means nothing found, 1 means hits.
 
 ## Layout
 

@@ -10,6 +10,7 @@ Everything runs locally. Only the Python standard library is required.
   python tools/vault_search.py index [--semantic|--keyword]   index new or changed notes, drop deleted ones
   python tools/vault_search.py search "query" [--top 5] [--json] [--scope general|all|<name>]
   python tools/vault_search.py status
+  python tools/vault_search.py "query"    (same as search)
 
 Config: --config <file> > $AMK_CONFIG > ./memory-kit.config.json > <repo>/memory-kit.config.json.
 Vault:  --vault <dir>   > $AMK_VAULT  > "vault" in the config (relative to the config file).
@@ -32,10 +33,11 @@ DEFAULT_SEARCH = {
 
 
 def load_config(config_path=None, vault_path=None):
-    candidates = [config_path, os.environ.get('AMK_CONFIG'), Path.cwd() / 'memory-kit.config.json', REPO / 'memory-kit.config.json']
-    file = next((Path(c) for c in candidates if c and Path(c).exists()), None)
-    if config_path and (file is None or Path(config_path) != file):
-        sys.exit(f'config not found: {config_path}')
+    # An explicitly named config (--config or AMK_CONFIG) must exist: a silent fallback would search another vault.
+    explicit = config_path or os.environ.get('AMK_CONFIG')
+    if explicit and not Path(explicit).exists():
+        sys.exit(f'config not found: {explicit}')
+    file = Path(explicit) if explicit else next((c for c in (Path.cwd() / 'memory-kit.config.json', REPO / 'memory-kit.config.json') if c.exists()), None)
     raw = json.loads(file.read_text(encoding='utf-8-sig')) if file else {}
     base = file.resolve().parent if file else Path.cwd()
     vault = Path(vault_path or os.environ.get('AMK_VAULT') or (base / raw.get('vault', '.'))).resolve()
@@ -63,8 +65,10 @@ def note_files(vault, skip):
     for dp, dns, fns in os.walk(vault):
         dns[:] = [d for d in dns if d not in skip and not d.startswith('.') and not is_link_or_junction(os.path.join(dp, d))]
         for f in fns:
-            if f.endswith('.md'):
-                yield Path(dp) / f
+            p = Path(dp) / f
+            # file links can point outside the vault (private notes): never index them
+            if f.endswith('.md') and not is_link_or_junction(p):
+                yield p
 
 
 def split_front(text):
@@ -112,8 +116,8 @@ def connect(db):
     con.execute('CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)')
     try:
         con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, rel UNINDEXED, tokenize='trigram')")
-    except sqlite3.OperationalError:
-        sys.exit(f'This Python links SQLite {sqlite3.sqlite_version}; the trigram tokenizer needs SQLite 3.34 or newer. Use Python 3.11+ from python.org.')
+    except sqlite3.OperationalError as e:
+        sys.exit(f'SQLite error: {e}\nvault-search needs an SQLite build with FTS5 and the trigram tokenizer (SQLite 3.34+; this Python links {sqlite3.sqlite_version}). python.org builds of Python 3.10+ have it.')
     return con
 
 
@@ -225,16 +229,17 @@ def search(q, cfg, db, top=5, scope='general'):
     words = [w for w in re.findall(r'\w+', q) if len(w) >= 2]
     long_w = [w for w in words if len(w) >= 3]
     short_w = [w for w in words if len(w) == 2]
+    # No LIMIT in SQL: the scope filter below must run before the cut-off, or other scopes could fill it.
     hits = []
     if long_w:
         expr = ' OR '.join('"' + w.replace('"', '') + '"' for w in long_w)
         try:
-            hits += [(r, t) for r, t in con.execute('SELECT rel, text FROM fts WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT 2000', (expr,))]
+            hits += con.execute('SELECT rel, text FROM fts WHERE fts MATCH ? ORDER BY bm25(fts)', (expr,)).fetchall()
         except sqlite3.OperationalError:
             pass
     if short_w:
         cond = ' OR '.join('text LIKE ?' for _ in short_w)
-        hits += list(con.execute(f'SELECT rel, text FROM chunks WHERE {cond} LIMIT 2000', [f'%{w}%' for w in short_w]))
+        hits += con.execute(f'SELECT rel, text FROM chunks WHERE {cond}', [f'%{w}%' for w in short_w]).fetchall()
     rank = 0
     for rel, text in hits:
         if rel in allowed and 'kw' not in best.setdefault(rel, {}):
@@ -287,6 +292,19 @@ def cmd_status(_a, vault, cfg, db):
     print(f"vault: {vault}\nmode: {get_meta(con, 'model', '') or 'keyword'}\nnotes {n}, chunks {c}, last indexed {get_meta(con, 'indexed_at', '-')}, db {db.stat().st_size / 1e6:.2f} MB")
 
 
+COMMANDS = ('index', 'search', 'status')
+
+
+def with_default_command(argv):
+    # Allow `vault_search.py [--config F] [--vault D] "query" ...` without the word "search".
+    i = 0
+    while i < len(argv) and argv[i] in ('--config', '--vault'):
+        i += 2
+    if i < len(argv) and argv[i] not in COMMANDS and argv[i] not in ('-h', '--help'):
+        return argv[:i] + ['search'] + argv[i:]
+    return argv
+
+
 def main():
     for s in (sys.stdout, sys.stderr):
         try:
@@ -301,10 +319,10 @@ def main():
     s = sp.add_parser('search'); s.add_argument('query'); s.add_argument('--top', type=int, default=5); s.add_argument('--json', action='store_true')
     s.add_argument('--scope', default='general', help='general (default), all, or a scope name from the config'); s.set_defaults(f=cmd_search)
     sp.add_parser('status').set_defaults(f=cmd_status)
-    a = ap.parse_args()
+    a = ap.parse_args(with_default_command(sys.argv[1:]))
     vault, cfg, db = load_config(a.config, a.vault)
-    if not vault.exists():
-        sys.exit(f'vault not found: {vault}')
+    if not vault.is_dir():
+        sys.exit(f'vault not found or not a folder: {vault}')
     if a.cmd == 'search' and a.scope not in ('general', 'all', *cfg['scopes']):
         sys.exit(f"unknown scope '{a.scope}'. Known: general, all, {', '.join(cfg['scopes']) or '(none)'}")
     a.f(a, vault, cfg, db)

@@ -1,6 +1,6 @@
 ---
 type: "note"
-description: "Short pre-write checklist for inbox, worklog and shared notes in this example vault. The full version is docs/writing-rules.md in the kit."
+description: "Short pre-write checklist for inbox, worklog and shared notes in this example vault. The full version is docs/writing-rules.en.md (Korean: docs/writing-rules.ko.md) in the kit."
 author: "Claude Code"
 model: "claude-sonnet-5-5"
 effort: "default"

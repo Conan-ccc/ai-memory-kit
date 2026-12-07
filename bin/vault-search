@@ -1,17 +1,12 @@
 #!/usr/bin/env sh
-# Wrapper: vault-search "query" | vault-search index | vault-search status
-# Set AMK_PYTHON to pick a specific interpreter.
-DIR="$(dirname "$0")/../tools"
-PY="$AMK_PYTHON"
-if [ -z "$PY" ]; then
-  # first interpreter that actually runs (on Windows "python" can be a store alias that does nothing)
-  for c in python3 python "py -3"; do
-    if $c -c "import sys" >/dev/null 2>&1; then PY="$c"; break; fi
-  done
-fi
-[ -z "$PY" ] && { echo "Python 3 not found; set AMK_PYTHON" >&2; exit 1; }
-case "$1" in
-  index|status|search) exec $PY "$DIR/vault_search.py" "$@" ;;
-  "") echo 'usage: vault-search "query" [--top 5] [--json] [--scope general|all|<name>] | index | status'; exit 1 ;;
-  *) exec $PY "$DIR/vault_search.py" search "$@" ;;
-esac
+# Wrapper: vault-search [--config F] [--vault D] "query" | index | status | search "query"
+# Set AMK_PYTHON to the full path of a specific interpreter (spaces are fine).
+SCRIPT="$(dirname "$0")/../tools/vault_search.py"
+if [ -n "$AMK_PYTHON" ]; then exec "$AMK_PYTHON" "$SCRIPT" "$@"; fi
+# first interpreter that actually runs (on Windows "python" can be a store alias that does nothing)
+for c in python3 python; do
+  if "$c" -c "import sys" >/dev/null 2>&1; then exec "$c" "$SCRIPT" "$@"; fi
+done
+if py -3 -c "import sys" >/dev/null 2>&1; then exec py -3 "$SCRIPT" "$@"; fi
+echo "Python 3 not found; set AMK_PYTHON" >&2
+exit 1
