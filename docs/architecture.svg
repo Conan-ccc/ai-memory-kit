@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14">
+  <title>ai-memory-kit architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+    </marker>
+  </defs>
+  <rect width="960" height="500" fill="#ffffff"/>
+
+  <!-- agents -->
+  <text x="40" y="38" font-weight="600" fill="#0f172a">Agents</text>
+  <g fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5">
+    <rect x="30" y="60" width="170" height="56" rx="10"/>
+    <rect x="30" y="140" width="170" height="56" rx="10"/>
+    <rect x="30" y="220" width="170" height="56" rx="10"/>
+  </g>
+  <g fill="#0c4a6e" text-anchor="middle">
+    <text x="115" y="84" font-weight="600">Agent A</text><text x="115" y="104" font-size="12">e.g. Claude Code</text>
+    <text x="115" y="164" font-weight="600">Agent B</text><text x="115" y="184" font-size="12">e.g. Codex</text>
+    <text x="115" y="244" font-weight="600">Agent C</text><text x="115" y="264" font-size="12">e.g. Gemini CLI</text>
+  </g>
+
+  <!-- vault -->
+  <rect x="290" y="30" width="420" height="440" rx="14" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
+  <text x="310" y="58" font-weight="600" fill="#0f172a">Shared vault (Markdown)</text>
+
+  <text x="310" y="90" font-size="12" fill="#166534" font-weight="600">WRITABLE · each agent only in its own subfolder</text>
+  <g stroke="#15803d" stroke-width="1.5" fill="#dcfce7">
+    <rect x="310" y="100" width="180" height="62" rx="8"/>
+    <rect x="510" y="100" width="180" height="62" rx="8"/>
+    <rect x="310" y="174" width="380" height="46" rx="8"/>
+  </g>
+  <g fill="#14532d">
+    <text x="522" y="124" font-weight="600">09_Inbox/&lt;agent&gt;/</text>
+    <text x="522" y="144" font-size="12">memory · decision · lesson</text>
+    <text x="522" y="158" font-size="12">correction · handoff</text>
+    <text x="322" y="124" font-weight="600">10_Worklog/&lt;agent&gt;/</text>
+    <text x="322" y="144" font-size="12">one file per day,</text>
+    <text x="322" y="158" font-size="12">sessions append entries</text>
+    <text x="322" y="202" font-weight="600">11_Shared/</text>
+    <text x="420" y="202" font-size="12">guides · incidents · decisions with history</text>
+  </g>
+
+  <text x="310" y="262" font-size="12" fill="#6b21a8" font-weight="600">GENERATED · rebuilt, never edited by hand</text>
+  <g stroke="#7e22ce" stroke-width="1.5" fill="#f3e8ff">
+    <rect x="310" y="272" width="120" height="58" rx="8"/>
+    <rect x="440" y="272" width="120" height="58" rx="8"/>
+    <rect x="570" y="272" width="120" height="58" rx="8"/>
+  </g>
+  <g fill="#581c87" text-anchor="middle">
+    <text x="370" y="298" font-weight="600">00_Home</text><text x="370" y="318" font-size="12">entry page</text>
+    <text x="500" y="298" font-weight="600">01_Projects</text><text x="500" y="318" font-size="12">project pages</text>
+    <text x="630" y="298" font-weight="600">03_Memory</text><text x="630" y="318" font-size="12">confirmed rules</text>
+  </g>
+
+  <!-- tools inside vault -->
+  <rect x="310" y="360" width="380" height="90" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="5 4"/>
+  <text x="322" y="384" font-weight="600" fill="#0f172a">Tools (this kit)</text>
+  <text x="322" y="406" font-size="12" fill="#334155">vault-lint: read-only hygiene check of the writable areas</text>
+  <text x="322" y="424" font-size="12" fill="#334155">vault-search: local keyword (+ optional semantic) search</text>
+  <text x="322" y="442" font-size="12" fill="#334155">check-forbidden: scan repo + history before publishing</text>
+
+  <!-- merge step -->
+  <rect x="770" y="150" width="170" height="110" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <g fill="#78350f" text-anchor="middle">
+    <text x="855" y="178" font-weight="600">Merge step</text>
+    <text x="855" y="200" font-size="12">person or scheduled agent</text>
+    <text x="855" y="220" font-size="12">new → merged | rejected</text>
+    <text x="855" y="240" font-size="12">rebuild generated pages</text>
+  </g>
+
+  <!-- arrows: agents write -->
+  <g stroke="#475569" stroke-width="1.6" fill="none" marker-end="url(#a)">
+    <path d="M200,88 C250,88 260,128 308,128"/>
+    <path d="M200,168 H600 V165"/>
+    <path d="M200,248 C250,248 260,200 308,198"/>
+  </g>
+  <text x="212" y="66" font-size="12" fill="#475569">write</text>
+
+  <!-- agents read generated + search -->
+  <path d="M308,310 C230,310 210,290 175,278" stroke="#7e22ce" stroke-width="1.6" fill="none" stroke-dasharray="6 4" marker-end="url(#a)"/>
+  <text x="196" y="330" font-size="12" fill="#7e22ce">read before work</text>
+
+  <!-- inbox -> merge -> generated -->
+  <path d="M690,130 C740,130 740,190 768,190" stroke="#b45309" stroke-width="1.6" fill="none" marker-end="url(#r)"/>
+  <path d="M800,262 C800,300 760,300 692,300" stroke="#b45309" stroke-width="1.6" fill="none" marker-end="url(#r)"/>
+  <text x="722" y="112" font-size="12" fill="#b45309">status: new</text>
+  <text x="742" y="322" font-size="12" fill="#b45309">merged</text>
+
+  <!-- review loop -->
+  <path d="M30,250 C5,200 5,120 30,96" stroke="#be123c" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+  <text x="8" y="304" font-size="12" fill="#be123c">maker ≠ reviewer</text>
+  <text x="8" y="320" font-size="12" fill="#be123c">(different vendor)</text>
+</svg>

@@ -1,0 +1,27 @@
+{
+  "vault": "example-vault",
+  "areas": {
+    "inbox": "09_Inbox",
+    "worklog": "10_Worklog",
+    "shared": "11_Shared"
+  },
+  "generatedDirs": ["00_Home", "01_Projects", "03_Memory", "_System"],
+  "templatesDir": "_System/Templates",
+  "lint": {
+    "rulesSince": "2026-01-01",
+    "staleDays": 3,
+    "handoffCloseDays": 14,
+    "worklogMetaLabel": "session · model · effort",
+    "closedStatuses": ["done", "rejected", "merged"]
+  },
+  "search": {
+    "db": ".vault-search/index.db",
+    "skipDirs": [".obsidian", ".trash", ".git", "node_modules", "data", "Templates"],
+    "downrank": ["10_Worklog/"],
+    "downrankFactor": 0.6,
+    "scopes": {
+      "incidents": ["11_Shared/incidents/"]
+    },
+    "keepInGeneral": ["11_Shared/incidents/index.md"]
+  }
+}

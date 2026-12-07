@@ -1,0 +1,9 @@
+# search index (rebuilt by "vault_search.py index")
+.vault-search/
+__pycache__/
+*.pyc
+node_modules/
+# never commit the private deny list
+forbidden-words*.txt
+.DS_Store
+Thumbs.db
