@@ -60,9 +60,13 @@ function maskName(s) {
 	const spans = [];
 	for (const r of all) for (const m of s.matchAll(r.g)) if (!(r.ok && r.ok(m[0])) && m[0].length) spans.push([m.index, m.index + m[0].length]);
 	if (!spans.length) return s;
-	const hide = new Array(s.length).fill(false);
-	for (const [a, b] of spans) for (let i = a; i < b; i++) hide[i] = true;
-	return [...s].map((c, i) => (hide[i] ? '■' : c)).join('');
+	// spans are UTF-16 code-unit indexes (like m.index): merge them and slice the string with the same indexes
+	spans.sort((x, y) => x[0] - y[0]);
+	const merged = [];
+	for (const [a, b] of spans) { const last = merged.at(-1); if (last && a <= last[1]) last[1] = Math.max(last[1], b); else merged.push([a, b]); }
+	let out = '', at = 0;
+	for (const [a, b] of merged) { out += s.slice(at, a) + '■'.repeat(Math.max(1, [...s.slice(a, b)].length)); at = b; }
+	return out + s.slice(at);
 }
 // scanText(label, text, name): label is a fixed tag like "[commit 1a2b3c4d]"; name (optional) is a raw path, masked here.
 function scanText(label, text, name = '') {
